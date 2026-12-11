@@ -17,11 +17,13 @@ class GastoDataSource(context: Context) {
         val cursor = db.rawQuery("SELECT * FROM gastos_fijos ORDER BY nombre", null)
         val lista = mutableListOf<GastoFijo>()
         while (cursor.moveToNext()) {
+            val diaIdx = cursor.getColumnIndexOrThrow("dia_vencimiento")
             lista.add(
                 GastoFijo(
                     id = cursor.getLong(cursor.getColumnIndexOrThrow("id")),
                     nombre = cursor.getString(cursor.getColumnIndexOrThrow("nombre")),
-                    monto = cursor.getDouble(cursor.getColumnIndexOrThrow("monto"))
+                    monto = cursor.getDouble(cursor.getColumnIndexOrThrow("monto")),
+                    diaVencimiento = if (cursor.isNull(diaIdx)) null else cursor.getInt(diaIdx)
                 )
             )
         }
@@ -29,11 +31,11 @@ class GastoDataSource(context: Context) {
         return lista
     }
 
-    fun insertarGastoFijo(nombre: String, monto: Double) {
+    fun insertarGastoFijo(nombre: String, monto: Double, diaVencimiento: Int? = null) {
         val db = dbHelper.writableDatabase
         db.execSQL(
-            "INSERT INTO gastos_fijos (nombre, monto) VALUES (?, ?)",
-            arrayOf(nombre, monto)
+            "INSERT INTO gastos_fijos (nombre, monto, dia_vencimiento) VALUES (?, ?, ?)",
+            arrayOf(nombre, monto, diaVencimiento)
         )
     }
 
@@ -59,17 +61,24 @@ class GastoDataSource(context: Context) {
         )
         val lista = mutableListOf<GastoMensual>()
         while (cursor.moveToNext()) {
+            val idFijoIdx = cursor.getColumnIndexOrThrow("id_gasto_fijo")
+            val fechaVencIdx = cursor.getColumnIndexOrThrow("fecha_vencimiento")
+            val montoPagadoIdx = cursor.getColumnIndexOrThrow("monto_pagado")
+            val monto = cursor.getDouble(cursor.getColumnIndexOrThrow("monto"))
+            val montoPagado = cursor.getDouble(montoPagadoIdx)
+            val pagadoCol = cursor.getInt(cursor.getColumnIndexOrThrow("pagado")) == 1
             lista.add(
                 GastoMensual(
                     id = cursor.getLong(cursor.getColumnIndexOrThrow("id")),
-                    idGastoFijo = cursor.getLong(cursor.getColumnIndexOrThrow("id_gasto_fijo"))
-                        .let { if (cursor.isNull(cursor.getColumnIndexOrThrow("id_gasto_fijo"))) null else it },
+                    idGastoFijo = if (cursor.isNull(idFijoIdx)) null else cursor.getLong(idFijoIdx),
                     nombre = cursor.getString(cursor.getColumnIndexOrThrow("nombre")),
-                    monto = cursor.getDouble(cursor.getColumnIndexOrThrow("monto")),
+                    monto = monto,
                     mes = cursor.getInt(cursor.getColumnIndexOrThrow("mes")),
                     anio = cursor.getInt(cursor.getColumnIndexOrThrow("anio")),
                     esFijo = cursor.getInt(cursor.getColumnIndexOrThrow("es_fijo")) == 1,
-                    pagado = cursor.getInt(cursor.getColumnIndexOrThrow("pagado")) == 1
+                    pagado = pagadoCol || (monto > 0 && montoPagado >= monto),
+                    fechaVencimiento = if (cursor.isNull(fechaVencIdx)) null else cursor.getString(fechaVencIdx),
+                    montoPagado = montoPagado
                 )
             )
         }
@@ -84,30 +93,62 @@ class GastoDataSource(context: Context) {
         mes: Int,
         anio: Int,
         esFijo: Boolean,
-        pagado: Boolean
+        pagado: Boolean,
+        fechaVencimiento: String? = null,
+        montoPagado: Double = 0.0
     ) {
         val db = dbHelper.writableDatabase
+        val pagadoReal = pagado || (monto > 0 && montoPagado >= monto)
+        val montoPagadoReal = if (pagado && montoPagado <= 0.0) monto else montoPagado
         db.execSQL(
             """INSERT INTO gastos_mensuales 
-               (id_gasto_fijo, nombre, monto, mes, anio, es_fijo, pagado) 
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            arrayOf(idGastoFijo, nombre, monto, mes, anio, if (esFijo) 1 else 0, if (pagado) 1 else 0)
+               (id_gasto_fijo, nombre, monto, mes, anio, es_fijo, pagado, fecha_vencimiento, monto_pagado) 
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            arrayOf(idGastoFijo, nombre, monto, mes, anio, if (esFijo) 1 else 0, if (pagadoReal) 1 else 0, fechaVencimiento, montoPagadoReal)
         )
     }
 
     fun actualizarPagadoGasto(id: Long, pagado: Boolean) {
         val db = dbHelper.writableDatabase
+        val cursor = db.rawQuery("SELECT monto FROM gastos_mensuales WHERE id = ?", arrayOf(id.toString()))
+        val monto = if (cursor.moveToFirst()) cursor.getDouble(0) else 0.0
+        cursor.close()
+        val montoPagado = if (pagado) monto else 0.0
         db.execSQL(
-            "UPDATE gastos_mensuales SET pagado = ? WHERE id = ?",
-            arrayOf(if (pagado) 1 else 0, id)
+            "UPDATE gastos_mensuales SET pagado = ?, monto_pagado = ? WHERE id = ?",
+            arrayOf(if (pagado) 1 else 0, montoPagado, id)
         )
     }
 
     fun actualizarMontoGastoMensual(id: Long, monto: Double) {
         val db = dbHelper.writableDatabase
+        val cursor = db.rawQuery("SELECT monto_pagado FROM gastos_mensuales WHERE id = ?", arrayOf(id.toString()))
+        val montoPagado = if (cursor.moveToFirst()) cursor.getDouble(0) else 0.0
+        cursor.close()
+        val pagado = monto > 0 && montoPagado >= monto
         db.execSQL(
-            "UPDATE gastos_mensuales SET monto = ? WHERE id = ?",
-            arrayOf(monto, id)
+            "UPDATE gastos_mensuales SET monto = ?, pagado = ? WHERE id = ?",
+            arrayOf(monto, if (pagado) 1 else 0, id)
+        )
+    }
+
+    fun actualizarFechaVencimientoGasto(id: Long, fechaVencimiento: String?) {
+        val db = dbHelper.writableDatabase
+        db.execSQL(
+            "UPDATE gastos_mensuales SET fecha_vencimiento = ? WHERE id = ?",
+            arrayOf(fechaVencimiento, id)
+        )
+    }
+
+    fun actualizarMontoPagadoGasto(id: Long, montoPagado: Double) {
+        val db = dbHelper.writableDatabase
+        val cursor = db.rawQuery("SELECT monto FROM gastos_mensuales WHERE id = ?", arrayOf(id.toString()))
+        val monto = if (cursor.moveToFirst()) cursor.getDouble(0) else 0.0
+        cursor.close()
+        val pagado = monto > 0 && montoPagado >= monto
+        db.execSQL(
+            "UPDATE gastos_mensuales SET monto_pagado = ?, pagado = ? WHERE id = ?",
+            arrayOf(montoPagado, if (pagado) 1 else 0, id)
         )
     }
 
@@ -116,6 +157,7 @@ class GastoDataSource(context: Context) {
         db.execSQL("DELETE FROM gastos_mensuales WHERE id = ?", arrayOf(id))
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     fun inicializarGastosFijosDelMes(mes: Int, anio: Int) {
         val db = dbHelper.writableDatabase
         val gastosFijos = obtenerGastosFijos()
@@ -128,11 +170,12 @@ class GastoDataSource(context: Context) {
             val existe = cursor.moveToFirst()
             cursor.close()
             if (!existe) {
+                val fechaVencimiento = calcularFechaVencimiento(mes, anio, gf.diaVencimiento)
                 db.execSQL(
                     """INSERT INTO gastos_mensuales 
-                       (id_gasto_fijo, nombre, monto, mes, anio, es_fijo, pagado) 
-                       VALUES (?, ?, ?, ?, ?, 1, 0)""",
-                    arrayOf(gf.id, gf.nombre, gf.monto, mes, anio)
+                       (id_gasto_fijo, nombre, monto, mes, anio, es_fijo, pagado, fecha_vencimiento, monto_pagado) 
+                       VALUES (?, ?, ?, ?, ?, 1, 0, ?, 0)""",
+                    arrayOf(gf.id, gf.nombre, gf.monto, mes, anio, fechaVencimiento)
                 )
             }
         }
@@ -160,16 +203,19 @@ class GastoDataSource(context: Context) {
             val existe = existeCursor.moveToFirst()
             existeCursor.close()
             if (!existe) {
+                val diaVenc = obtenerDiaVencimientoFijo(idGastoFijo)
+                val fechaVencimiento = calcularFechaVencimiento(mes, anio, diaVenc)
                 db.execSQL(
                     """INSERT INTO gastos_mensuales 
-                       (id_gasto_fijo, nombre, monto, mes, anio, es_fijo, pagado) 
-                       VALUES (?, ?, ?, ?, ?, 1, 0)""",
+                       (id_gasto_fijo, nombre, monto, mes, anio, es_fijo, pagado, fecha_vencimiento, monto_pagado) 
+                       VALUES (?, ?, ?, ?, ?, 1, 0, ?, 0)""",
                     arrayOf(
                         idGastoFijo,
                         cursor.getString(cursor.getColumnIndexOrThrow("nombre")),
                         cursor.getDouble(cursor.getColumnIndexOrThrow("monto")),
                         mes,
-                        anio
+                        anio,
+                        fechaVencimiento
                     )
                 )
                 insertados++
@@ -177,6 +223,22 @@ class GastoDataSource(context: Context) {
         }
         cursor.close()
         return insertados
+    }
+
+    private fun obtenerDiaVencimientoFijo(idGastoFijo: Long): Int? {
+        val db = dbHelper.readableDatabase
+        val cursor = db.rawQuery("SELECT dia_vencimiento FROM gastos_fijos WHERE id = ?", arrayOf(idGastoFijo.toString()))
+        val dia = if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getInt(0) else null
+        cursor.close()
+        return dia
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun calcularFechaVencimiento(mes: Int, anio: Int, diaVencimiento: Int?): String? {
+        if (diaVencimiento == null) return null
+        val primero = LocalDate.of(anio, mes, 1)
+        val dia = diaVencimiento.coerceIn(1, primero.lengthOfMonth())
+        return LocalDate.of(anio, mes, dia).toString()
     }
 
     fun obtenerIngresosDelMes(mes: Int, anio: Int): List<Ingreso> {

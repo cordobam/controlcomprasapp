@@ -234,8 +234,10 @@ fun GestionGastosScreen(viewModel: GastoViewModel) {
                     esMesPasado = esMesPasado,
                     onTogglePagado = { viewModel.togglePagado(it) },
                     onActualizarMonto = { id, monto -> viewModel.actualizarMontoGastoMensual(id, monto) },
+                    onActualizarMontoPagado = { id, monto -> viewModel.actualizarMontoPagadoGasto(id, monto) },
+                    onActualizarVencimiento = { id, fecha -> viewModel.actualizarFechaVencimientoGasto(id, fecha) },
                     onEliminar = { viewModel.eliminarGasto(it) },
-                    onAgregar = { nombre, monto -> viewModel.agregarGastoFijo(nombre, monto) },
+                    onAgregar = { nombre, monto, dia -> viewModel.agregarGastoFijo(nombre, monto, dia) },
                     onCopiarDelMesAnterior = { viewModel.copiarGastosFijosDelMesAnterior() },
                     surfaceDark = surfaceDark,
                     borderDark = borderDark,
@@ -247,8 +249,10 @@ fun GestionGastosScreen(viewModel: GastoViewModel) {
                     esMesPasado = esMesPasado,
                     onTogglePagado = { viewModel.togglePagado(it) },
                     onActualizarMonto = { id, monto -> viewModel.actualizarMontoGastoMensual(id, monto) },
+                    onActualizarMontoPagado = { id, monto -> viewModel.actualizarMontoPagadoGasto(id, monto) },
+                    onActualizarVencimiento = { id, fecha -> viewModel.actualizarFechaVencimientoGasto(id, fecha) },
                     onEliminar = { viewModel.eliminarGasto(it) },
-                    onAgregar = { nombre, monto -> viewModel.agregarGastoExcepcional(nombre, monto) },
+                    onAgregar = { nombre, monto, fecha -> viewModel.agregarGastoExcepcional(nombre, monto, fecha) },
                     surfaceDark = surfaceDark,
                     borderDark = borderDark,
                     accentBlue = accentBlue,
@@ -275,8 +279,10 @@ private fun TabGastosFijos(
     esMesPasado: Boolean,
     onTogglePagado: (GastoMensual) -> Unit,
     onActualizarMonto: (Long, Double) -> Unit,
+    onActualizarMontoPagado: (Long, Double) -> Unit,
+    onActualizarVencimiento: (Long, String?) -> Unit,
     onEliminar: (GastoMensual) -> Unit,
-    onAgregar: (String, Double) -> Unit,
+    onAgregar: (String, Double, Int?) -> Unit,
     onCopiarDelMesAnterior: () -> Int,
     surfaceDark: Color,
     borderDark: Color,
@@ -295,6 +301,8 @@ private fun TabGastosFijos(
                 esMesPasado = esMesPasado,
                 onTogglePagado = onTogglePagado,
                 onActualizarMonto = onActualizarMonto,
+                onActualizarMontoPagado = onActualizarMontoPagado,
+                onActualizarVencimiento = onActualizarVencimiento,
                 onEliminar = onEliminar,
                 surfaceDark = surfaceDark,
                 borderDark = borderDark,
@@ -354,10 +362,12 @@ private fun TabGastosFijos(
     }
 
     if (showAddDialog) {
-        AgregarDialog(
+        AgregarGastoDialog(
             titulo = "Nuevo gasto fijo",
-            onConfirm = { nombre, monto ->
-                onAgregar(nombre, monto)
+            labelVencimiento = "Dia de vencimiento (1-31, opcional)",
+            placeholderVencimiento = "Ej: 10",
+            onConfirm = { nombre, monto, venc ->
+                onAgregar(nombre, monto, venc.toIntOrNull()?.coerceIn(1, 31))
                 showAddDialog = false
             },
             onDismiss = { showAddDialog = false }
@@ -371,8 +381,10 @@ private fun TabGastosExcepcionales(
     esMesPasado: Boolean,
     onTogglePagado: (GastoMensual) -> Unit,
     onActualizarMonto: (Long, Double) -> Unit,
+    onActualizarMontoPagado: (Long, Double) -> Unit,
+    onActualizarVencimiento: (Long, String?) -> Unit,
     onEliminar: (GastoMensual) -> Unit,
-    onAgregar: (String, Double) -> Unit,
+    onAgregar: (String, Double, String?) -> Unit,
     surfaceDark: Color,
     borderDark: Color,
     accentBlue: Color,
@@ -390,6 +402,8 @@ private fun TabGastosExcepcionales(
                 esMesPasado = esMesPasado,
                 onTogglePagado = onTogglePagado,
                 onActualizarMonto = onActualizarMonto,
+                onActualizarMontoPagado = onActualizarMontoPagado,
+                onActualizarVencimiento = onActualizarVencimiento,
                 onEliminar = onEliminar,
                 surfaceDark = surfaceDark,
                 borderDark = borderDark,
@@ -434,10 +448,13 @@ private fun TabGastosExcepcionales(
     }
 
     if (showAddDialog) {
-        AgregarDialog(
+        AgregarGastoDialog(
             titulo = "Nuevo gasto excepcional",
-            onConfirm = { nombre, monto ->
-                onAgregar(nombre, monto)
+            labelVencimiento = "Vencimiento (YYYY-MM-DD, opcional)",
+            placeholderVencimiento = "Ej: 2026-04-10",
+            onConfirm = { nombre, monto, venc ->
+                val fecha = venc.trim().ifBlank { null }
+                onAgregar(nombre, monto, fecha)
                 showAddDialog = false
             },
             onDismiss = { showAddDialog = false }
@@ -526,6 +543,8 @@ private fun GastoRow(
     esMesPasado: Boolean,
     onTogglePagado: (GastoMensual) -> Unit,
     onActualizarMonto: (Long, Double) -> Unit,
+    onActualizarMontoPagado: (Long, Double) -> Unit,
+    onActualizarVencimiento: (Long, String?) -> Unit,
     onEliminar: (GastoMensual) -> Unit,
     surfaceDark: Color,
     borderDark: Color,
@@ -534,6 +553,27 @@ private fun GastoRow(
 ) {
     var editandoMonto by remember { mutableStateOf(false) }
     var montoText by remember(gasto.monto) { mutableStateOf(String.format("%.0f", gasto.monto)) }
+    var editandoPagado by remember { mutableStateOf(false) }
+    var pagadoText by remember(gasto.montoPagado) { mutableStateOf(String.format("%.0f", gasto.montoPagado)) }
+    var editandoVenc by remember { mutableStateOf(false) }
+    var vencText by remember(gasto.fechaVencimiento) { mutableStateOf(gasto.fechaVencimiento ?: "") }
+
+    val vencido = try {
+        val f = gasto.fechaVencimiento?.let { LocalDate.parse(it) }
+        f != null && f.isBefore(LocalDate.now()) && !gasto.pagado
+    } catch (_: Exception) {
+        false
+    }
+    val colorVenc = when {
+        gasto.pagado -> accentGreen
+        vencido -> Color(0xFFEF4444)
+        else -> Color(0xFF888888)
+    }
+    val estadoPago = when {
+        gasto.pagado -> "Pagado"
+        gasto.montoPagado > 0.0 -> "Parcial"
+        else -> "Pendiente"
+    }
 
     Row(
         modifier = Modifier
@@ -571,6 +611,66 @@ private fun GastoRow(
                     fontSize = 13.sp
                 )
             }
+
+            if (editandoVenc) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BasicTextField(
+                        value = vencText,
+                        onValueChange = { vencText = it },
+                        textStyle = TextStyle(color = Color(0xFFCCCCCC), fontSize = 11.sp),
+                        modifier = Modifier
+                            .width(110.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF2A2D35))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        singleLine = true,
+                        decorationBox = { inner ->
+                            if (vencText.isEmpty()) Text("YYYY-MM-DD", color = Color(0xFF555555), fontSize = 11.sp)
+                            inner()
+                        }
+                    )
+                    TextButton(onClick = {
+                        val v = vencText.trim().ifBlank { null }
+                        onActualizarVencimiento(gasto.id, v)
+                        editandoVenc = false
+                    }) { Text("OK", color = accentBlue, fontSize = 11.sp) }
+                }
+            } else {
+                Text(
+                    "Vence: ${gasto.fechaVencimiento ?: "sin fecha"}",
+                    color = colorVenc,
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable(enabled = !esMesPasado) { editandoVenc = true }
+                )
+            }
+
+            if (editandoPagado) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BasicTextField(
+                        value = pagadoText,
+                        onValueChange = { pagadoText = it },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = TextStyle(color = Color(0xFFCCCCCC), fontSize = 11.sp),
+                        modifier = Modifier
+                            .width(90.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF2A2D35))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        singleLine = true
+                    )
+                    TextButton(onClick = {
+                        pagadoText.toDoubleOrNull()?.let { onActualizarMontoPagado(gasto.id, it) }
+                        editandoPagado = false
+                    }) { Text("OK", color = accentBlue, fontSize = 11.sp) }
+                }
+            } else {
+                Text(
+                    "$estadoPago: $${String.format("%.2f", gasto.montoPagado)} / $${String.format("%.2f", gasto.monto)}",
+                    color = if (gasto.pagado) accentGreen else if (gasto.montoPagado > 0.0) Color(0xFFF0A030) else Color(0xFF777777),
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable(enabled = !esMesPasado) { editandoPagado = true }
+                )
+            }
         }
 
         if (editandoMonto) {
@@ -595,7 +695,7 @@ private fun GastoRow(
 
         Switch(
             checked = gasto.pagado,
-            onCheckedChange = if (esMesPasado) null else { checked -> onTogglePagado(gasto) },
+            onCheckedChange = if (esMesPasado) null else { _ -> onTogglePagado(gasto) },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = accentGreen,
                 uncheckedThumbColor = Color(0xFF555555),
@@ -721,6 +821,103 @@ private fun AgregarDialog(
                     val montoVal = monto.toDoubleOrNull() ?: 0.0
                     if (nombre.isNotBlank() && montoVal > 0) {
                         onConfirm(nombre, montoVal)
+                    }
+                }
+            ) { Text("Agregar", color = Color(0xFF4A9EFF)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar", color = Color(0xFF555555))
+            }
+        }
+    )
+}
+
+@Composable
+private fun AgregarGastoDialog(
+    titulo: String,
+    labelVencimiento: String,
+    placeholderVencimiento: String,
+    onConfirm: (String, Double, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var nombre by remember { mutableStateOf("") }
+    var monto by remember { mutableStateOf("") }
+    var vencimiento by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1A1D24),
+        shape = RoundedCornerShape(14.dp),
+        title = { Text(titulo, color = Color.White, fontSize = 15.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Nombre", color = Color(0xFF666666), fontSize = 11.sp)
+                    BasicTextField(
+                        value = nombre,
+                        onValueChange = { nombre = it },
+                        textStyle = TextStyle(color = Color(0xFFCCCCCC), fontSize = 13.sp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF2A2D35))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        decorationBox = { inner ->
+                            if (nombre.isEmpty()) {
+                                Text("Ej: Alquiler", color = Color(0xFF444444), fontSize = 13.sp)
+                            }
+                            inner()
+                        }
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Monto", color = Color(0xFF666666), fontSize = 11.sp)
+                    BasicTextField(
+                        value = monto,
+                        onValueChange = { monto = it },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        textStyle = TextStyle(color = Color(0xFFCCCCCC), fontSize = 13.sp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF2A2D35))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        decorationBox = { inner ->
+                            if (monto.isEmpty()) {
+                                Text("Ej: 50000", color = Color(0xFF444444), fontSize = 13.sp)
+                            }
+                            inner()
+                        }
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(labelVencimiento, color = Color(0xFF666666), fontSize = 11.sp)
+                    BasicTextField(
+                        value = vencimiento,
+                        onValueChange = { vencimiento = it },
+                        textStyle = TextStyle(color = Color(0xFFCCCCCC), fontSize = 13.sp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF2A2D35))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        decorationBox = { inner ->
+                            if (vencimiento.isEmpty()) {
+                                Text(placeholderVencimiento, color = Color(0xFF444444), fontSize = 13.sp)
+                            }
+                            inner()
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val montoVal = monto.toDoubleOrNull() ?: 0.0
+                    if (nombre.isNotBlank() && montoVal > 0) {
+                        onConfirm(nombre, montoVal, vencimiento)
                     }
                 }
             ) { Text("Agregar", color = Color(0xFF4A9EFF)) }
