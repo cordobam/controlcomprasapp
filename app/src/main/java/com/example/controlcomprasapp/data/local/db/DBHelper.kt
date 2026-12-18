@@ -5,7 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 class DbHelper(context: Context) :
-    SQLiteOpenHelper(context, "tickets.db", null, 2) {
+    SQLiteOpenHelper(context, "tickets.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         val createTableTicket = """
@@ -64,7 +64,8 @@ class DbHelper(context: Context) :
             CREATE TABLE gastos_fijos (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 nombre TEXT NOT NULL,
-                monto REAL NOT NULL DEFAULT 0
+                monto REAL NOT NULL DEFAULT 0,
+                dia_vencimiento INTEGER
             )""".trimIndent()
 
         val createTableGastosMensuales = """
@@ -77,6 +78,8 @@ class DbHelper(context: Context) :
                 anio INTEGER NOT NULL,
                 es_fijo INTEGER NOT NULL DEFAULT 0,
                 pagado INTEGER NOT NULL DEFAULT 0,
+                fecha_vencimiento TEXT,
+                monto_pagado REAL NOT NULL DEFAULT 0,
                 FOREIGN KEY(id_gasto_fijo) REFERENCES gastos_fijos(id)
             )""".trimIndent()
 
@@ -109,6 +112,11 @@ class DbHelper(context: Context) :
             db.execSQL("ALTER TABLE ticket_item ADD COLUMN fecha_consumo TEXT")
             db.execSQL("ALTER TABLE ticket_item ADD COLUMN cuotas_total INTEGER")
             db.execSQL("ALTER TABLE ticket_item ADD COLUMN cuota_actual INTEGER")
+        }
+        if (oldV < 3) {
+            db.execSQL("ALTER TABLE gastos_mensuales ADD COLUMN fecha_vencimiento TEXT")
+            db.execSQL("ALTER TABLE gastos_mensuales ADD COLUMN monto_pagado REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE gastos_fijos ADD COLUMN dia_vencimiento INTEGER")
         }
     }
 }

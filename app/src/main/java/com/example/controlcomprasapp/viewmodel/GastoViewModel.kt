@@ -53,8 +53,8 @@ class GastoViewModel (private val repository: GastoRepository) : ViewModel() {
     private fun esMesPasado(mes: Int, anio: Int): Boolean =
         LocalDate.of(anio, mes, 1).isBefore(LocalDate.now().withDayOfMonth(1))
 
-    fun agregarGastoFijo(nombre: String, monto: Double) {
-        repository.insertarGastoFijo(nombre, monto)
+    fun agregarGastoFijo(nombre: String, monto: Double, diaVencimiento: Int? = null) {
+        repository.insertarGastoFijo(nombre, monto, diaVencimiento)
         if (!esMesPasado(mesSeleccionado, anioSeleccionado)) {
             repository.inicializarGastosFijosDelMes(mesSeleccionado, anioSeleccionado)
         }
@@ -62,7 +62,7 @@ class GastoViewModel (private val repository: GastoRepository) : ViewModel() {
         gastosDelMes = repository.obtenerGastosDelMes(mesSeleccionado, anioSeleccionado)
     }
 
-    fun agregarGastoExcepcional(nombre: String, monto: Double) {
+    fun agregarGastoExcepcional(nombre: String, monto: Double, fechaVencimiento: String? = null) {
         repository.insertarGastoMensual(
             idGastoFijo = null,
             nombre = nombre,
@@ -70,7 +70,9 @@ class GastoViewModel (private val repository: GastoRepository) : ViewModel() {
             mes = mesSeleccionado,
             anio = anioSeleccionado,
             esFijo = false,
-            pagado = false
+            pagado = false,
+            fechaVencimiento = fechaVencimiento,
+            montoPagado = 0.0
         )
         gastosDelMes = repository.obtenerGastosDelMes(mesSeleccionado, anioSeleccionado)
     }
@@ -93,6 +95,16 @@ class GastoViewModel (private val repository: GastoRepository) : ViewModel() {
 
     fun actualizarMontoGastoMensual(id: Long, nuevoMonto: Double) {
         repository.actualizarMontoGastoMensual(id, nuevoMonto)
+        gastosDelMes = repository.obtenerGastosDelMes(mesSeleccionado, anioSeleccionado)
+    }
+
+    fun actualizarFechaVencimientoGasto(id: Long, fechaVencimiento: String?) {
+        repository.actualizarFechaVencimientoGasto(id, fechaVencimiento)
+        gastosDelMes = repository.obtenerGastosDelMes(mesSeleccionado, anioSeleccionado)
+    }
+
+    fun actualizarMontoPagadoGasto(id: Long, montoPagado: Double) {
+        repository.actualizarMontoPagadoGasto(id, montoPagado)
         gastosDelMes = repository.obtenerGastosDelMes(mesSeleccionado, anioSeleccionado)
     }
 
